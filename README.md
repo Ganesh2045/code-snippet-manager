@@ -205,40 +205,48 @@ npm run lint
 
 ## Screenshots & Demonstration
 
-> Add screenshots and a short walkthrough recording under `docs/media/` and link them here once captured:
+### `Code0` / `CodeZero` Audit & Analysis Screenshots
 
-- **Main Library View** (Search, Language Filter, Favorites Toggle, Snippet Grid):
-  `![SnippetVault Main View](docs/media/main-view.png)`
-- **Create / Edit Snippet Modal** (Validation & Tag Entry):
-  `![SnippetVault Modal](docs/media/snippet-modal.png)`
-- **Short Demo Recording** (Creating, filtering, favoriting, and copying a snippet):
-  `[Watch Demo Recording](docs/media/demo.mp4)`
+1. **Tracing `POST /api/v1/snippets` Request, Validation & Error Flow**
+   ![CodeZero Request and Validation Flow](docs/media/codezero-1-request-validation-flow.jpg)
+
+2. **Inspecting `listSnippets` Filtering & Text Index (`language_override: "searchLanguage"`)**
+   ![CodeZero MongoDB Filtering and Text Index](docs/media/codezero-2-mongodb-filtering-index.png)
+
+3. **Auditing Environment Variable Loading (`server.js` vs `seed.js`)**
+   ![CodeZero Environment Loading Audit](docs/media/codezero-3-env-loading-audit.jpg)
+
+4. **Reviewing Jest/Supertest Hooks & Test Cases (`snippets.test.js`)**
+   ![CodeZero Test Suite Walkthrough](docs/media/codezero-4-test-suite-walkthrough.png)
+
+5. **Edge Cases & Coverage Gap Summary**
+   ![CodeZero Edge Cases Summary](docs/media/codezero-5-edge-cases-summary.png)
 
 ---
 
 ## AI Development Experience (`Code0` VS Code Extension)
 
-During development, the **`Code0`** VS Code extension was used as a coding assistant for scaffolding modules, drafting components, and speeding up repetitive boilerplate, while all behavior was verified locally through tests, builds, and live API checks.
+During development and repository auditing, the **`Code0`** VS Code extension was used as a coding assistant for tracing flows, drafting boilerplate, and reviewing edge cases, while every behavior was verified locally through unit/integration tests, builds, and runtime checks.
 
-### 1. Zod Validation & Centralized Error Handling
-- **How `Code0` helped**: Assisted in structuring `snippetValidator.js` (`createSnippetSchema`, `updateSnippetSchema`) and drafting `errorHandler.js` to map Zod, Mongoose `CastError`, and Mongoose `ValidationError` exceptions into uniform JSON responses.
-- **What I independently verified or fixed**: Verified Zod v4 compatibility in `errorHandler.js`—specifically checking both `err.errors` and `err.issues` (`const issues = err.errors || err.issues || []`) and testing invalid `ObjectId` lookups and missing required fields via Jest/Supertest.
-- **Final outcome**: All invalid payloads and malformed IDs consistently return HTTP `400` with structured `{ success: false, error: { message, details? } }` payloads without crashing Express routes.
+### 1. Tracing Request, Validation & Error Flow
+- **How `Code0` helped**: Assisted in wiring the Express pipeline across `snippetRoutes.js`, `asyncHandler.js`, `snippetController.js`, `snippetValidator.js` (Zod), and `errorHandler.js` so async route errors forward cleanly to one error middleware.
+- **What I independently verified or caught**: Verified Zod v4 error formatting in `errorHandler.js` (checking `err.errors || err.issues || []`), confirmed `mongoose.Error.CastError` and `ValidationError` branches return `400` instead of `500`, and tested missing required fields and malformed ObjectIds through Supertest.
+- **Final outcome**: Predictable `{ success: false, error: { message, details? } }` responses across all validation, cast, and 404 failure paths.
 
-### 2. Search & Multi-Filter Query Layer
-- **How `Code0` helped**: Generated the initial `listSnippets` service function in `snippetService.js` and the Mongoose text index definition in `Snippet.js` (`language_override: "searchLanguage"` so the schema's `language` field does not conflict with MongoDB's text index language key).
-- **What I independently verified or fixed**: Checked how `listSnippets` handles `"All"` vs specific language filters, `"true"` string query parsing for `favorite`, and case-insensitive regex matching across `title`, `description`, and `tags`, plus verified `GET /api/v1/snippets?language=Python` in automated tests.
-- **Final outcome**: Filtering by search text, language, and favorites composes cleanly in `Snippet.find(filter).sort({ createdAt: -1 })` and works both via the UI filter bar and direct API queries.
+### 2. Inspecting MongoDB Filtering & Text Index Behavior
+- **How `Code0` helped**: Drafted the `listSnippets` filter builder in `snippetService.js` (`language`, `favorite`, and `$or` search across `title`, `description`, and `tags`) alongside the Mongoose text index in `Snippet.js`.
+- **What I independently verified or caught**: Verified why `language_override: "searchLanguage"` is required on the text index so documents with `language: "Docker"` or `"Bash"` do not conflict with MongoDB's default `language` text-index key, and noted that `listSnippets` uses `new RegExp(search.trim(), "i")` rather than `$text` (documenting unescaped regex characters as a known limitation).
+- **Final outcome**: Language, favorite, and text search filters compose cleanly in `Snippet.find(filter).sort({ createdAt: -1 })` and pass automated filter tests.
 
-### 3. Frontend Copy, Filter & Modal UI (`React` + `Vite`)
-- **How `Code0` helped**: Accelerated scaffolding `snippetsApi.js`, `FilterBar.jsx`, `SnippetCard.jsx`, `SnippetModal.jsx`, `App.jsx`, and `App.css`, including debounced loading (`200ms`), clipboard copy state, and modal form state synchronization.
-- **What I independently verified or fixed**: Tested timeout cleanup on `SnippetCard` unmount (`timeoutRef`), verified client-side required-field guards (`title` and `code`) alongside backend error surface handling in `SnippetModal`, and ran `vite build` to verify clean compilation.
-- **Final outcome**: A responsive dark-themed UI with live search/filtering, create/edit modal workflows, favorite toggling, and copy feedback.
+### 3. Auditing Environment Loading Across `server.js` & `seed.js`
+- **How `Code0` helped**: Helped inspect startup configuration across `server.js`, `scripts/seed.js`, `src/app.js`, and `.env.example` templates to ensure consistent behavior across scripts.
+- **What I independently verified or caught**: Caught two concrete issues during the audit: (1) `server.js` originally used `import "dotenv/config"`, which depends on `process.cwd()` and would miss `server/.env` if launched from the repository root, whereas `app.js` reads `process.env.CLIENT_URL` at import time; and (2) macOS Control Center (`AirTunes`) occupies port `5000` with `403 Forbidden`. Updated `server.js` to resolve `path.resolve(__dirname, ".env")` before dynamically importing `app.js` and `db.js` (matching `seed.js`), and standardized the default dev port on `5001`.
+- **Final outcome**: `npm run dev`, `npm run seed`, and direct `node server/server.js` invocations resolve `server/.env` consistently without hardcoded secrets.
 
-### 4. API Integration Tests & Local Runtime Debugging
-- **How `Code0` helped**: Helped write the initial Supertest suite in `server/tests/snippets.test.js` using `mongodb-memory-server` for isolated CRUD and error-case coverage.
-- **What I independently verified or fixed**: While testing the live full-stack flow locally, saving snippets failed in the UI with `"Failed to save snippet."`. Inspecting `curl -i http://localhost:5000/api/v1/snippets` and `lsof -nP -iTCP:5000` revealed that macOS Control Center (`AirTunes`) was intercepting port `5000` with `403 Forbidden`. Moving the backend and `VITE_API_URL` to port `5001` resolved the collision, and I also removed a fallback Atlas URI from `server.js` so no credentials are kept in source code.
-- **Final outcome**: All 5 Supertest integration tests pass against `mongodb-memory-server`, and the live React client communicates reliably with Express and MongoDB on port `5001`.
+### 4. Reviewing Frontend State & Jest/Supertest Tests
+- **How `Code0` helped**: Helped scaffold the React UI (`App.jsx`, `FilterBar.jsx`, `SnippetCard.jsx`, `SnippetModal.jsx`) and the `Jest` + `Supertest` + `mongodb-memory-server` integration suite in `server/tests/snippets.test.js`.
+- **What I independently verified or caught**: Checked `SnippetCard.jsx` clipboard timer cleanup on unmount, reviewed `App.jsx` `200ms` debounced fetching and optimistic favorite/delete state updates, ran `oxlint` (confirming `0` errors and noting the `SnippetModal.jsx` `set-state-in-effect` warning), and executed `npm test` and `vite build` after all edits.
+- **Final outcome**: All 5 backend integration tests pass in isolation and the Vite production bundle compiles cleanly.
 
 ---
 
